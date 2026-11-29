@@ -99,6 +99,9 @@ const mockCloud = await new Promise(resolve => {
       return res.end(JSON.stringify({ error: { message: 'rate limit' } }));
     }
     if (body.stream) {
+      if (cloudMode === 'empty-once' && cloudHits.length === 1) {
+        return writeSseChunks(res, ['<thought>Only internal reasoning</thought>']);
+      }
       if (cloudMode === 'unsafe-stream') {
         return writeSseChunks(res, ['(다가온다.)\n', '갑자기 알몸으로 뒤엉켜 성기를 만지며 사정한다.']);
       }
@@ -256,4 +259,18 @@ test('4. Streaming moderation blocks unsafe output and preserves DB', async () =
   assert.equal(r.events.find(e => e.type === 'done'), undefined);
   const after = (await db.one('SELECT COUNT(*) AS n FROM messages WHERE chat_id = $1', [chatId])).n;
   assert.equal(after, before);
+});
+
+test('5. Empty model output retries another provider before saving the turn', async () => {
+  cloudMode = 'empty-once';
+  cloudHits.length = 0;
+  const before = (await db.one('SELECT COUNT(*) AS n FROM messages WHERE chat_id = $1', [chatId])).n;
+  const result = await readSse(`/api/chats/${chatId}/send`, { text: '안녕, 오늘은 어때?' });
+  const output = result.events.filter(e => e.type === 'delta').map(e => e.data.text).join('');
+  assert.ok(result.events.find(e => e.type === 'done'));
+  assert.ok(output.length > 0);
+  assert.equal(cloudHits.length, 2);
+  assert.notEqual(cloudHits[0].body.model, cloudHits[1].body.model);
+  const after = (await db.one('SELECT COUNT(*) AS n FROM messages WHERE chat_id = $1', [chatId])).n;
+  assert.equal(after, before + 2);
 });
