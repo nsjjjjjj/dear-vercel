@@ -1,0 +1,20 @@
+.sidebutton{border:0;background:transparent;color:var(--text-sub);width:100%;text-align:left;padding:9px 10px;border-radius:10px;font-size:.86rem;font-weight:600}
+.sidebutton:hover{background:#f3f1fb;color:var(--accent-deep)}
+.panel-transcript{white-space:pre-wrap;overflow-wrap:anywhere;background:#f9f8ff;padding:14px;border-radius:12px;line-height:1.65;max-height:45vh;overflow:auto;border:1px solid var(--border)}
+.panel-group-btn,.panel-item-btn{width:100%;border:0;background:transparent;text-align:left;border-radius:11px;color:#6c6d82;overflow-wrap:anywhere}
+.panel-group-btn{padding:11px 10px;font-weight:700;font-size:.88rem}
+.panel-group-btn:hover,.panel-item-btn:hover,.panel-item-btn.active{background:var(--accent-soft);color:var(--accent-deep)}
+.panel-item-btn{padding:9px 10px 9px 22px;font-size:.84rem;line-height:1.4}
+.panel-sublist{margin-bottom:4px}
+.panel-readonly{padding:15px 5%;border-top:1px solid var(--border);color:#8d8d9b;text-align:center;font-size:.84rem;background:rgba(255,255,255,.72)}
+.panel-scroll-bottom{bottom:66px}
+.panel-caption{display:block;font-weight:400;color:#a09eab;font-size:.75rem;margin-top:4px}
+.panel-item-btn.is-archived{color:#a86a73}
+.panel-branch-bar{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin:-8px 0 14px}
+.panel-branch-btn{border:1px solid rgba(111,88,234,.28);background:rgba(247,245,255,.95);color:#5c4bc4;border-radius:999px;padding:6px 12px;font-size:.76rem;font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel-branch-btn:hover,.panel-branch-btn[aria-expanded="true"]{background:#6b53e3;border-color:#6b53e3;color:#fff}
+.panel-branch-thread{margin:6px 0 18px 14px;padding:12px 14px 4px 16px;border-left:3px solid rgba(111,88,234,.45);border-radius:0 14px 14px 0;background:rgba(246,244,254,.72)}
+.panel-branch-meta{font-size:.75rem;font-weight:700;color:#6d5bd0;margin:0 0 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.panel-branch-meta small{font-weight:500;color:#8e8aa6}
+.panel-branch-orphan{margin-top:24px;padding-top:14px;border-top:1px dashed rgba(111,88,234,.24)}
+.panel-branch-orphan>p{margin:0 0 10px;font-size:.78rem;font-weight:700;color:#7d769b}

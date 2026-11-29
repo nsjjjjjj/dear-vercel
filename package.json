@@ -1,0 +1,20 @@
+{
+  "name": "dear-vercel-edition",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "test": "node --no-warnings --test test-vercel.mjs",
+    "qr": "node make-qr.mjs"
+  },
+  "dependencies": {
+    "@vercel/functions": "^2.2.0",
+    "pg": "^8.16.0"
+  },
+  "devDependencies": {
+    "qrcode": "^1.5.4"
+  }
+}
