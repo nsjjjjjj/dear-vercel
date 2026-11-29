@@ -94,11 +94,24 @@ const mockCloud = await new Promise(resolve => {
   const srv = http.createServer(async (req, res) => {
     const body = await readJson(req);
     cloudHits.push({ url: req.url, body });
-    if (cloudMode === 'gemma-fail' && body.model.startsWith('gemma-')) {
+    if (cloudMode === 'gemma-fail' && body.model === 'gemini-3-flash-preview') {
       res.writeHead(429, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ error: { message: 'rate limit' } }));
     }
     if (body.stream) {
+      if ((cloudMode === 'first-deadline' || cloudMode === 'total-deadline') && cloudHits.length === 1) {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.flushHeaders();
+        const interval = setInterval(() => res.write(': ping\n\n'), 15);
+        res.on('close', () => clearInterval(interval));
+        return;
+      }
+      if ((cloudMode === 'stall-first' || cloudMode === 'stall-chunk') && cloudHits.length === 1) {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.flushHeaders();
+        if (cloudMode === 'stall-chunk') res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: '기존 모델의 미완성 답변을 충분히 길게 표시합니다.' } }] })}\n\n`);
+        return;
+      }
       if (cloudMode === 'empty-once' && cloudHits.length === 1) {
         return writeSseChunks(res, ['<thought>Only internal reasoning</thought>']);
       }
@@ -121,8 +134,10 @@ const mockCloud = await new Promise(resolve => {
 const db = createSqlitePgShim();
 const waitUntilPromises = [];
 const vercelOrigin = 'https://dear-test.vercel.app';
+const streamTimeouts = { first: 15000, idle: 12000, total: 45000 };
 const appHandler = createApp({
   db,
+  streamTimeouts,
   waitUntil: p => waitUntilPromises.push(p),
   env: {
     GOOGLE_CLIENT_ID: 'test-client-id',
@@ -131,7 +146,7 @@ const appHandler = createApp({
     GEMINI_API_KEY: 'test-key',
     GEMINI_API_BASE: `http://127.0.0.1:${mockCloud.port}`,
     ROUTE_STRATEGY: 'priority',
-    GEMINI_CHAT_MODELS: 'gemma-4-31b-it,gemma-4-26b-a4b-it,gemini-3.1-flash-lite-preview,gemini-3.5-flash-lite',
+    GEMINI_CHAT_MODELS: 'gemini-3-flash-preview,gemini-3.1-flash-lite-preview,gemini-3.6-flash,gemini-3.5-flash-lite',
     GEMINI_HELPER_MODELS: 'gemini-3.1-flash-lite-preview,gemini-3.5-flash-lite',
   },
 });
@@ -217,7 +232,7 @@ test('2. World generation uses helper pool (NEVER Gemma) + enforces moderation',
   assert.equal(cloudHits[0].body.model, 'gemini-3.1-flash-lite-preview');
 });
 
-test('3. Chat alternates Gemma 31B & 26B, strips <thought>, and fails over to 3.1-flash-lite', async () => {
+test('3. Chat uses priority Gemini models and falls back after a failure', async () => {
   const c = await callApi('/api/chats', { method: 'POST' });
   chatId = c.data.id;
   const put = await callApi(`/api/chats/${chatId}`, {
@@ -238,10 +253,7 @@ test('3. Chat alternates Gemma 31B & 26B, strips <thought>, and fails over to 3.
   const t2 = r2.events.filter(e => e.type === 'delta').map(e => e.data.text).join('');
   assert.doesNotMatch(t1, /<thought>|Thinking/);
   assert.doesNotMatch(t2, /<thought>|Thinking/);
-  assert.deepEqual(
-    [cloudHits[0].body.model, cloudHits[1].body.model].sort(),
-    ['gemma-4-26b-a4b-it', 'gemma-4-31b-it']
-  );
+  assert.deepEqual(cloudHits.map(hit => hit.body.model), ['gemini-3-flash-preview', 'gemini-3-flash-preview']);
 
   // Failover when both Gemma models return 429 -> must land on cheapest Gemini (3.1-flash-lite-preview)
   cloudHits.length = 0;
@@ -273,4 +285,40 @@ test('5. Empty model output retries another provider before saving the turn', as
   assert.notEqual(cloudHits[0].body.model, cloudHits[1].body.model);
   const after = (await db.one('SELECT COUNT(*) AS n FROM messages WHERE chat_id = $1', [chatId])).n;
   assert.equal(after, before + 2);
+});
+
+
+test('6. Stalled streams fail over and reset partial output', async () => {
+  Object.assign(streamTimeouts, { first: 80, idle: 50, total: 500 });
+  try {
+    for (const mode of ['stall-first', 'stall-chunk']) {
+      cloudHits.length = 0;
+      cloudMode = mode;
+      const result = await readSse(`/api/chats/${chatId}/send`, { text: '잘 지냈어?' });
+      assert.ok(result.events.find(event => event.type === 'done'));
+      assert.equal(cloudHits.length, 2);
+      assert.notEqual(cloudHits[0].body.model, cloudHits[1].body.model);
+      assert.equal(result.events.some(event => event.type === 'reset'), mode === 'stall-chunk');
+    }
+  } finally {
+    Object.assign(streamTimeouts, { first: 15000, idle: 12000, total: 45000 });
+  }
+});
+
+
+test('7. First dialogue and overall deadlines interrupt active empty streams', async () => {
+  try {
+    Object.assign(streamTimeouts, { first: 80, idle: 50, total: 500 });
+    cloudMode = 'first-deadline'; cloudHits.length = 0;
+    const first = await readSse(`/api/chats/${chatId}/send`, { text: '반가워' });
+    assert.ok(first.events.some(event => event.type === 'done'));
+    assert.equal(cloudHits.length, 2);
+    Object.assign(streamTimeouts, { first: 500, idle: 100, total: 90 });
+    cloudMode = 'total-deadline'; cloudHits.length = 0;
+    const total = await readSse(`/api/chats/${chatId}/send`, { text: '반가워' });
+    assert.ok(total.events.some(event => event.type === 'error'));
+    assert.equal(cloudHits.length, 1);
+  } finally {
+    Object.assign(streamTimeouts, { first: 15000, idle: 12000, total: 45000 });
+  }
 });
