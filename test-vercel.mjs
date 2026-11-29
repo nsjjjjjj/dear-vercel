@@ -322,3 +322,20 @@ test('7. First dialogue and overall deadlines interrupt active empty streams', a
     Object.assign(streamTimeouts, { first: 15000, idle: 12000, total: 45000 });
   }
 });
+
+test('8. Paginated chat counts and admin user counts remain accurate', async () => {
+  const all = await callApi(`/api/chats/${chatId}`);
+  const page = await callApi(`/api/chats/${chatId}?limit=2`);
+  assert.equal(all.status, 200);
+  assert.equal(page.status, 200);
+  assert.ok(all.data.messages.length > 2);
+  assert.equal(page.data.totalMessages, all.data.messages.length);
+  assert.deepEqual(page.data.messages, all.data.messages.slice(-2));
+  assert.equal(page.data.hasMore, true);
+  const users = await callApi('/api/admin/users', { token: 'tok-a' });
+  assert.equal(users.status, 200);
+  const other = users.data.users.find(user => user.id === 'u-1');
+  assert.ok(other);
+  const expected = await db.one('SELECT COUNT(*) AS n FROM chats WHERE user_id = $1 AND (is_draft = 0 OR draft_json IS NOT NULL OR deleted_at IS NOT NULL)', ['u-1']);
+  assert.equal(Number(other.chatCount), Number(expected.n));
+});
